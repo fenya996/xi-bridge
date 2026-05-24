@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XI Bridge — manual sender</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 16px;
+         background: #0f1115; color: #e6e8ec; line-height: 1.5; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: #9aa0a6; font-size: 13px; margin-bottom: 16px; }
+  .card { background: #1a1d23; border: 1px solid #2a2e36; border-radius: 12px;
+          padding: 14px; margin-bottom: 12px; }
+  .row { display: flex; justify-content: space-between; font-size: 13px; margin: 4px 0; }
+  .k { color: #9aa0a6; } .v { font-family: ui-monospace, monospace; text-align: right;
+       word-break: break-all; max-width: 62%; }
+  button { width: 100%; padding: 14px; font-size: 15px; font-weight: 600; border: none;
+           border-radius: 10px; margin-top: 8px; color: #fff; }
+  .connect { background: #3b82f6; } .approve { background: #6b7280; }
+  .legA { background: #16a34a; } .legB { background: #b45309; }
+  button:disabled { opacity: .4; }
+  #status { font-size: 13px; white-space: pre-wrap; background: #11141a;
+            border: 1px solid #2a2e36; border-radius: 10px; padding: 12px; margin-top: 8px;
+            font-family: ui-monospace, monospace; }
+  .warn { color: #fbbf24; font-size: 12px; margin-top: 6px; }
+  code { color: #93c5fd; font-size: 11px; word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>XI / pXI bridge — Polygon → Ethereum</h1>
+<div class="sub">Network must be <b>Polygon</b>. Recipient on ETH: your own address. Review every wallet popup before signing.</div>
+
+<div class="card">
+  <div class="row"><span class="k">Connected</span><span class="v" id="acct">—</span></div>
+  <div class="row"><span class="k">Chain ID</span><span class="v" id="chain">—</span></div>
+  <button class="connect" id="btnConnect">Connect wallet</button>
+  <div class="warn" id="chainWarn"></div>
+</div>
+
+<div class="card">
+  <b>Tx #1 — Approve 400,000 pXI</b>
+  <div class="row"><span class="k">To (pXI token)</span><span class="v">0x72fd…ac95</span></div>
+  <div class="row"><span class="k">Value</span><span class="v">0 POL</span></div>
+  <button class="approve" id="btnApprove" disabled>Send approval</button>
+  <div class="warn">Skip if allowance to the aggregator is already ≥ 400,000.</div>
+</div>
+
+<div class="card">
+  <b>Leg A — bridge 2,000 pXI (test)</b>
+  <div class="row"><span class="k">To (aggregator)</span><span class="v">0xef58…Ee22</span></div>
+  <div class="row"><span class="k">Value</span><span class="v" id="valA">30 POL</span></div>
+  <button class="legA" id="btnA" disabled>Send Leg A (2,000)</button>
+  <div class="warn">Wait for DELIVERED on layerzeroscan + confirm ~1,995 XI on ETH before Leg B.</div>
+</div>
+
+<div class="card">
+  <b>Leg B — bridge 398,000 pXI (remainder)</b>
+  <div class="row"><span class="k">To (aggregator)</span><span class="v">0xef58…Ee22</span></div>
+  <div class="row"><span class="k">Value</span><span class="v" id="valB">30 POL</span></div>
+  <button class="legB" id="btnB" disabled>Send Leg B (398,000)</button>
+</div>
+
+<div id="status">Not connected.</div>
+
+<div class="card" style="margin-top:12px">
+  <div class="k" style="font-size:12px;margin-bottom:6px">Embedded calldata (verify against your file):</div>
+  <div class="k" style="font-size:11px">approve:</div><code id="cdApprove"></code>
+  <div class="k" style="font-size:11px;margin-top:6px">legA:</div><code id="cdA"></code>
+  <div class="k" style="font-size:11px;margin-top:6px">legB:</div><code id="cdB"></code>
+</div>
+
+<script>
+// ─── Verified constants (from xi_bridge_txdata.txt) ───────────────
+const POLYGON_CHAIN_ID = "0x89"; // 137
+const PXI_TOKEN  = "0x72fde64422ec9b5319ea83e6ee34b5290f47ac95";
+const AGGREGATOR = "0xef58B643240178c2BC37681f8d4E50d7Ec37Ee22";
+const VALUE_WEI  = "0x1a055690d9db80000"; // 30 POL buffer; excess refunded by LZ
+
+const DATA_APPROVE = "0x095ea7b3000000000000000000000000ef58b643240178c2bc37681f8d4e50d7ec37ee220000000000000000000000000000000000000000000054b40b1f852bda000000";
+const DATA_A = "0xd041024c00000000000000000000000000000000000000000000000000000000000000200000000000000000000000008b2d2a18e7656633f087c60d067750cad815ab9a2243eb25000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000018000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000062e5749eb96a1294df77cd605d0e48e24e399f430000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000006500000000000000000000000072fde64422ec9b5319ea83e6ee34b5290f47ac9500000000000000000000000000000000000000000000006c6b935b8bbd40000000000000000000000000000000000000000000000000000000000000000000c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+const DATA_B = "0xd041024c00000000000000000000000000000000000000000000000000000000000000200000000000000000000000008b2d2a18e7656633f087c60d067750cad815ab9a2243eb25000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000018000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000062e5749eb96a1294df77cd605d0e48e24e399f430000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000006500000000000000000000000072fde64422ec9b5319ea83e6ee34b5290f47ac950000000000000000000000000000000000000000000054479f8c29a01cc0000000000000000000000000000000000000000000000000000000000000000000c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+
+document.getElementById("cdApprove").textContent = DATA_APPROVE;
+document.getElementById("cdA").textContent = DATA_A;
+document.getElementById("cdB").textContent = DATA_B;
+
+let account = null;
+const $ = id => document.getElementById(id);
+const log = m => { $("status").textContent = m; };
+
+function provider() {
+  if (!window.ethereum) { log("No injected wallet found. Open this page inside your wallet's in-app browser (Rabby or MetaMask)."); return null; }
+  return window.ethereum;
+}
+
+async function refreshChain() {
+  const p = provider(); if (!p) return;
+  const cid = await p.request({ method: "eth_chainId" });
+  $("chain").textContent = cid + (cid === POLYGON_CHAIN_ID ? " (Polygon ✓)" : "");
+  if (cid !== POLYGON_CHAIN_ID) {
+    $("chainWarn").textContent = "⚠ Not on Polygon. Switch the wallet network to Polygon before sending.";
+  } else { $("chainWarn").textContent = ""; }
+}
+
+$("btnConnect").onclick = async () => {
+  const p = provider(); if (!p) return;
+  try {
+    const accts = await p.request({ method: "eth_requestAccounts" });
+    account = accts[0];
+    $("acct").textContent = account.slice(0,6) + "…" + account.slice(-4);
+    await refreshChain();
+    ["btnApprove","btnA","btnB"].forEach(id => $(id).disabled = false);
+    log("Connected as " + account + "\nReview chain ID above. Each button opens a wallet confirmation — Rabby will simulate before you sign.");
+    p.on && p.on("chainChanged", () => location.reload());
+    p.on && p.on("accountsChanged", () => location.reload());
+  } catch (e) { log("Connect failed: " + (e.message || e)); }
+};
+
+async function send(to, data, value, label) {
+  const p = provider(); if (!p || !account) { log("Connect first."); return; }
+  const cid = await p.request({ method: "eth_chainId" });
+  if (cid !== POLYGON_CHAIN_ID) { log("Refusing to send: wallet is not on Polygon (chainId " + cid + ")."); return; }
+  const tx = { from: account, to: to, data: data, value: value };
+  log(label + ": sending to wallet…\nto: " + to + "\nvalue(wei): " + value + "\nReview the wallet popup + simulation. Sign only if it shows your pXI going to your ETH address.");
+  try {
+    const hash = await p.request({ method: "eth_sendTransaction", params: [tx] });
+    log(label + " submitted ✓\ntx hash:\n" + hash + "\n\nTrack delivery: layerzeroscan.com/tx/" + hash);
+  } catch (e) { log(label + " rejected/failed:\n" + (e.message || e)); }
+}
+
+$("btnApprove").onclick = () => send(PXI_TOKEN, DATA_APPROVE, "0x0", "Approve");
+$("btnA").onclick = () => send(AGGREGATOR, DATA_A, VALUE_WEI, "Leg A (2,000)");
+$("btnB").onclick = () => send(AGGREGATOR, DATA_B, VALUE_WEI, "Leg B (398,000)");
+
+window.addEventListener("load", () => { if (window.ethereum) refreshChain(); });
+</script>
+</body>
+</html>
