@@ -3,136 +3,227 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>XI Bridge — manual sender</title>
+<title>XI Bridge — configurable sender</title>
 <style>
   body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 16px;
          background: #0f1115; color: #e6e8ec; line-height: 1.5; }
   h1 { font-size: 18px; margin: 0 0 4px; }
-  .sub { color: #9aa0a6; font-size: 13px; margin-bottom: 16px; }
+  .sub { color: #9aa0a6; font-size: 13px; margin-bottom: 14px; }
   .card { background: #1a1d23; border: 1px solid #2a2e36; border-radius: 12px;
           padding: 14px; margin-bottom: 12px; }
+  label { display:block; font-size: 12px; color:#9aa0a6; margin: 10px 0 4px; }
+  select, input { width: 100%; box-sizing: border-box; padding: 11px; font-size: 15px;
+         background:#11141a; color:#e6e8ec; border:1px solid #2a2e36; border-radius:8px;
+         font-family: ui-monospace, monospace; }
   .row { display: flex; justify-content: space-between; font-size: 13px; margin: 4px 0; }
   .k { color: #9aa0a6; } .v { font-family: ui-monospace, monospace; text-align: right;
-       word-break: break-all; max-width: 62%; }
+       word-break: break-all; max-width: 60%; }
   button { width: 100%; padding: 14px; font-size: 15px; font-weight: 600; border: none;
-           border-radius: 10px; margin-top: 8px; color: #fff; }
-  .connect { background: #3b82f6; } .approve { background: #6b7280; }
-  .legA { background: #16a34a; } .legB { background: #b45309; }
+           border-radius: 10px; margin-top: 10px; color: #fff; }
+  .connect { background: #3b82f6; } .switch { background:#475569; margin-top:6px; }
+  .approve { background: #6b7280; } .bridge { background: #16a34a; }
   button:disabled { opacity: .4; }
   #status { font-size: 13px; white-space: pre-wrap; background: #11141a;
             border: 1px solid #2a2e36; border-radius: 10px; padding: 12px; margin-top: 8px;
             font-family: ui-monospace, monospace; }
   .warn { color: #fbbf24; font-size: 12px; margin-top: 6px; }
+  .err  { color: #f87171; }
   code { color: #93c5fd; font-size: 11px; word-break: break-all; }
+  .recv { color:#34d399; font-weight:600; }
 </style>
 </head>
 <body>
-<h1>XI / pXI bridge — Polygon → Ethereum</h1>
-<div class="sub">Network must be <b>Polygon</b>. Recipient on ETH: your own address. Review every wallet popup before signing.</div>
+<h1>XI / pXI bridge — manual sender</h1>
+<div class="sub">Template verified for <b>Polygon → Ethereum (pXI → XI)</b>. Inputs rebuild only the recipient, destination-id, and amount words; everything else stays byte-identical to the working tx. <b>Always read the wallet simulation before signing.</b></div>
 
 <div class="card">
   <div class="row"><span class="k">Connected</span><span class="v" id="acct">—</span></div>
-  <div class="row"><span class="k">Chain ID</span><span class="v" id="chain">—</span></div>
+  <div class="row"><span class="k">Wallet chain</span><span class="v" id="chain">—</span></div>
   <button class="connect" id="btnConnect">Connect wallet</button>
+
+  <label>Source network (wallet must be on this)</label>
+  <select id="srcChain">
+    <option value="0x89" selected>Polygon (137)</option>
+    <option value="0x1">Ethereum (1)</option>
+    <option value="0xa4b1">Arbitrum (42161)</option>
+    <option value="0xa">Optimism (10)</option>
+    <option value="0x2105">Base (8453)</option>
+    <option value="0x38">BNB Chain (56)</option>
+  </select>
+  <button class="switch" id="btnSwitch" disabled>Switch wallet to this network</button>
   <div class="warn" id="chainWarn"></div>
 </div>
 
 <div class="card">
-  <b>Tx #1 — Approve 400,000 pXI</b>
-  <div class="row"><span class="k">To (pXI token)</span><span class="v">0x72fd…ac95</span></div>
-  <div class="row"><span class="k">Value</span><span class="v">0 POL</span></div>
-  <button class="approve" id="btnApprove" disabled>Send approval</button>
-  <div class="warn">Skip if allowance to the aggregator is already ≥ 400,000.</div>
+  <label>Destination chain (LayerZero id) — encoded in calldata</label>
+  <select id="dstChain">
+    <option value="101" selected>Ethereum (101)</option>
+    <option value="109">Polygon (109)</option>
+    <option value="110">Arbitrum (110)</option>
+    <option value="111">Optimism (111)</option>
+    <option value="184">Base (184)</option>
+    <option value="102">BNB Chain (102)</option>
+    <option value="106">Avalanche (106)</option>
+  </select>
+  <div class="warn" id="dstWarn"></div>
+
+  <label>Amount (pXI)</label>
+  <input id="amount" inputmode="decimal" value="2000" placeholder="e.g. 2000">
+
+  <label>Recipient on destination chain</label>
+  <input id="recipient" value="0x62E5749Eb96A1294dF77Cd605D0e48e24e399F43">
+
+  <label>Native value to send (POL) — buffer, excess auto-refunded</label>
+  <input id="nativeVal" inputmode="decimal" value="30">
+
+  <div class="row" style="margin-top:10px"><span class="k">You receive (−0.25% fee)</span><span class="v recv" id="recv">—</span></div>
 </div>
 
 <div class="card">
-  <b>Leg A — bridge 2,000 pXI (test)</b>
-  <div class="row"><span class="k">To (aggregator)</span><span class="v">0xef58…Ee22</span></div>
-  <div class="row"><span class="k">Value</span><span class="v" id="valA">30 POL</span></div>
-  <button class="legA" id="btnA" disabled>Send Leg A (2,000)</button>
-  <div class="warn">Wait for DELIVERED on layerzeroscan + confirm ~1,995 XI on ETH before Leg B.</div>
-</div>
-
-<div class="card">
-  <b>Leg B — bridge 398,000 pXI (remainder)</b>
-  <div class="row"><span class="k">To (aggregator)</span><span class="v">0xef58…Ee22</span></div>
-  <div class="row"><span class="k">Value</span><span class="v" id="valB">30 POL</span></div>
-  <button class="legB" id="btnB" disabled>Send Leg B (398,000)</button>
+  <button class="approve" id="btnApprove" disabled>Send approval (this amount)</button>
+  <div class="warn">Skip if your allowance to the aggregator is already ≥ this amount.</div>
+  <button class="bridge" id="btnBridge" disabled>Send bridge tx</button>
+  <div class="warn">For large amounts, send a small test first, confirm DELIVERED on layerzeroscan, then the rest.</div>
 </div>
 
 <div id="status">Not connected.</div>
 
 <div class="card" style="margin-top:12px">
-  <div class="k" style="font-size:12px;margin-bottom:6px">Embedded calldata (verify against your file):</div>
-  <div class="k" style="font-size:11px">approve:</div><code id="cdApprove"></code>
-  <div class="k" style="font-size:11px;margin-top:6px">legA:</div><code id="cdA"></code>
-  <div class="k" style="font-size:11px;margin-top:6px">legB:</div><code id="cdB"></code>
+  <div class="k" style="font-size:12px;margin-bottom:6px">Live calldata (verify before signing):</div>
+  <div class="k" style="font-size:11px">approve &rarr; <span id="toApprove"></span></div><code id="cdApprove"></code>
+  <div class="k" style="font-size:11px;margin-top:8px">bridge &rarr; <span id="toBridge"></span></div><code id="cdBridge"></code>
 </div>
 
 <script>
-// ─── Verified constants (from xi_bridge_txdata.txt) ───────────────
-const POLYGON_CHAIN_ID = "0x89"; // 137
+// Verified constants (Polygon -> Ethereum pXI route)
 const PXI_TOKEN  = "0x72fde64422ec9b5319ea83e6ee34b5290f47ac95";
 const AGGREGATOR = "0xef58B643240178c2BC37681f8d4E50d7Ec37Ee22";
-const VALUE_WEI  = "0x1a055690d9db80000"; // 30 POL buffer; excess refunded by LZ
+const SELECTOR   = "d041024c";
+const DECIMALS   = 18;
+const FEE_BPS    = 25; // 0.25%
 
-const DATA_APPROVE = "0x095ea7b3000000000000000000000000ef58b643240178c2bc37681f8d4e50d7ec37ee220000000000000000000000000000000000000000000054b40b1f852bda000000";
-const DATA_A = "0xd041024c00000000000000000000000000000000000000000000000000000000000000200000000000000000000000008b2d2a18e7656633f087c60d067750cad815ab9a2243eb25000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000018000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000062e5749eb96a1294df77cd605d0e48e24e399f430000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000006500000000000000000000000072fde64422ec9b5319ea83e6ee34b5290f47ac9500000000000000000000000000000000000000000000006c6b935b8bbd40000000000000000000000000000000000000000000000000000000000000000000c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
-const DATA_B = "0xd041024c00000000000000000000000000000000000000000000000000000000000000200000000000000000000000008b2d2a18e7656633f087c60d067750cad815ab9a2243eb25000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000018000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000062e5749eb96a1294df77cd605d0e48e24e399f430000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000006500000000000000000000000072fde64422ec9b5319ea83e6ee34b5290f47ac950000000000000000000000000000000000000000000054479f8c29a01cc0000000000000000000000000000000000000000000000000000000000000000000c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+// 14-word template from the working 1-pXI tx. Indices 6/8/10 rebuilt from inputs.
+const WORDS = [
+  "0000000000000000000000000000000000000000000000000000000000000020",
+  "0000000000000000000000008b2d2a18e7656633f087c60d067750cad815ab9a",
+  "2243eb2500000000000000000000000000000000000000000000000000000000",
+  "0000000000000000000000000000000000000000000000000000000000000080",
+  "0000000000000000000000000000000000000000000000000000000000000180",
+  "00000000000000000000000000000000000000000000000000000000000000e0",
+  "00000000000000000000000062e5749eb96a1294df77cd605d0e48e24e399f43",
+  "0000000000000000000000000000000000000000000000000000000000000001",
+  "0000000000000000000000000000000000000000000000000000000000000065",
+  "00000000000000000000000072fde64422ec9b5319ea83e6ee34b5290f47ac95",
+  "0000000000000000000000000000000000000000000000000de0b6b3a7640000",
+  "00000000000000000000000000000000000000000000000000000000000000c0",
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0000000000000000000000000000000000000000000000000000000000000000"
+];
 
-document.getElementById("cdApprove").textContent = DATA_APPROVE;
-document.getElementById("cdA").textContent = DATA_A;
-document.getElementById("cdB").textContent = DATA_B;
-
-let account = null;
 const $ = id => document.getElementById(id);
-const log = m => { $("status").textContent = m; };
+let account = null;
+
+// Exact BigInt parseUnits, no float
+function parseUnits(str, dec) {
+  str = String(str).trim();
+  if (!/^\d+(\.\d+)?$/.test(str)) throw new Error("bad amount");
+  let parts = str.split("."); let int = parts[0]; let frac = parts[1] || "";
+  frac = (frac + "0".repeat(dec)).slice(0, dec);
+  return BigInt(int + frac);
+}
+const toWord = (bi) => bi.toString(16).padStart(64, "0");
+function addrWord(a) {
+  a = a.trim().toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(a)) throw new Error("bad address");
+  return a.slice(2).padStart(64, "0");
+}
+const numWord = (n) => BigInt(n).toString(16).padStart(64, "0");
+
+function build() {
+  try {
+    const amtWei = parseUnits($("amount").value, DECIMALS);
+    const w = WORDS.slice();
+    w[6]  = addrWord($("recipient").value);
+    w[8]  = numWord($("dstChain").value);
+    w[10] = toWord(amtWei);
+    const bridge  = "0x" + SELECTOR + w.join("");
+    const approve = "0x095ea7b3" + AGGREGATOR.slice(2).toLowerCase().padStart(64,"0") + toWord(amtWei);
+    $("cdBridge").textContent  = bridge;
+    $("cdApprove").textContent = approve;
+    $("toBridge").textContent  = AGGREGATOR;
+    $("toApprove").textContent = PXI_TOKEN;
+    const recv = amtWei - (amtWei * BigInt(FEE_BPS)) / 10000n;
+    $("recv").textContent = (Number(recv) / 1e18).toLocaleString() + " (approx)";
+    return { bridge, approve, amtWei };
+  } catch (e) {
+    $("cdBridge").textContent = "WARN: " + e.message;
+    $("cdApprove").textContent = "";
+    $("recv").textContent = "—";
+    return null;
+  }
+}
+["amount","recipient","nativeVal"].forEach(id => $(id).addEventListener("input", build));
+$("dstChain").addEventListener("change", function () {
+  $("dstWarn").textContent = $("dstChain").value === "101" ? "" :
+    "Only Ethereum (101) is verified against a real tx. Other destinations rely on the contract supporting that route - trust the wallet simulation.";
+  build();
+});
 
 function provider() {
-  if (!window.ethereum) { log("No injected wallet found. Open this page inside your wallet's in-app browser (Rabby or MetaMask)."); return null; }
+  if (!window.ethereum) { setStatus("No injected wallet. Open this page inside your wallet's in-app browser (Rabby / MetaMask).", true); return null; }
   return window.ethereum;
 }
+function setStatus(m, isErr) { const s = $("status"); s.textContent = m; s.className = isErr ? "err" : ""; }
 
 async function refreshChain() {
   const p = provider(); if (!p) return;
   const cid = await p.request({ method: "eth_chainId" });
-  $("chain").textContent = cid + (cid === POLYGON_CHAIN_ID ? " (Polygon ✓)" : "");
-  if (cid !== POLYGON_CHAIN_ID) {
-    $("chainWarn").textContent = "⚠ Not on Polygon. Switch the wallet network to Polygon before sending.";
-  } else { $("chainWarn").textContent = ""; }
+  const want = $("srcChain").value;
+  $("chain").textContent = cid + (cid === want ? " OK" : " (differs from selected)");
+  $("chainWarn").textContent = cid === want ? "" : "Wallet network differs from the selected source network. Switch before sending.";
 }
+$("srcChain").addEventListener("change", refreshChain);
 
-$("btnConnect").onclick = async () => {
+$("btnConnect").onclick = async function () {
   const p = provider(); if (!p) return;
   try {
     const accts = await p.request({ method: "eth_requestAccounts" });
     account = accts[0];
-    $("acct").textContent = account.slice(0,6) + "…" + account.slice(-4);
-    await refreshChain();
-    ["btnApprove","btnA","btnB"].forEach(id => $(id).disabled = false);
-    log("Connected as " + account + "\nReview chain ID above. Each button opens a wallet confirmation — Rabby will simulate before you sign.");
-    p.on && p.on("chainChanged", () => location.reload());
-    p.on && p.on("accountsChanged", () => location.reload());
-  } catch (e) { log("Connect failed: " + (e.message || e)); }
+    $("acct").textContent = account.slice(0,6) + "..." + account.slice(-4);
+    ["btnApprove","btnBridge","btnSwitch"].forEach(id => $(id).disabled = false);
+    await refreshChain(); build();
+    setStatus("Connected as " + account + "\nReview the chain row + live calldata, then send. Each button opens a wallet confirmation; Rabby simulates before you sign.");
+    if (p.on) { p.on("chainChanged", () => location.reload()); p.on("accountsChanged", () => location.reload()); }
+  } catch (e) { setStatus("Connect failed: " + (e.message || e), true); }
 };
 
-async function send(to, data, value, label) {
-  const p = provider(); if (!p || !account) { log("Connect first."); return; }
+$("btnSwitch").onclick = async function () {
+  const p = provider(); if (!p) return;
+  try { await p.request({ method: "wallet_switchEthereumChain", params: [{ chainId: $("srcChain").value }] }); await refreshChain(); }
+  catch (e) { setStatus("Switch failed (you may need to add the network in-wallet): " + (e.message || e), true); }
+};
+
+async function send(to, data, valueWei, label) {
+  const p = provider(); if (!p || !account) { setStatus("Connect first.", true); return; }
   const cid = await p.request({ method: "eth_chainId" });
-  if (cid !== POLYGON_CHAIN_ID) { log("Refusing to send: wallet is not on Polygon (chainId " + cid + ")."); return; }
-  const tx = { from: account, to: to, data: data, value: value };
-  log(label + ": sending to wallet…\nto: " + to + "\nvalue(wei): " + value + "\nReview the wallet popup + simulation. Sign only if it shows your pXI going to your ETH address.");
+  if (cid !== $("srcChain").value) { setStatus("Refusing to send: wallet chain " + cid + " differs from selected source " + $("srcChain").value + ". Switch first.", true); return; }
+  const tx = { from: account, to: to, data: data, value: valueWei };
+  setStatus(label + ": opening wallet...\nto: " + to + "\nvalue(wei): " + valueWei + "\nCheck the simulation: your tokens should leave and arrive at your recipient address. If it reverts -> allowance not set. If anything is off -> reject.");
   try {
     const hash = await p.request({ method: "eth_sendTransaction", params: [tx] });
-    log(label + " submitted ✓\ntx hash:\n" + hash + "\n\nTrack delivery: layerzeroscan.com/tx/" + hash);
-  } catch (e) { log(label + " rejected/failed:\n" + (e.message || e)); }
+    setStatus(label + " submitted OK\n" + hash + "\n\nTrack: layerzeroscan.com/tx/" + hash);
+  } catch (e) { setStatus(label + " rejected/failed:\n" + (e.message || e), true); }
 }
 
-$("btnApprove").onclick = () => send(PXI_TOKEN, DATA_APPROVE, "0x0", "Approve");
-$("btnA").onclick = () => send(AGGREGATOR, DATA_A, VALUE_WEI, "Leg A (2,000)");
-$("btnB").onclick = () => send(AGGREGATOR, DATA_B, VALUE_WEI, "Leg B (398,000)");
+$("btnApprove").onclick = function () { const b = build(); if (b) send(PXI_TOKEN, b.approve, "0x0", "Approve"); };
+$("btnBridge").onclick = function () {
+  const b = build(); if (!b) { setStatus("Fix the amount/recipient first.", true); return; }
+  let v; try { v = "0x" + parseUnits($("nativeVal").value, 18).toString(16); } catch (e) { setStatus("Bad native value.", true); return; }
+  send(AGGREGATOR, b.bridge, v, "Bridge " + $("amount").value + " pXI");
+};
 
-window.addEventListener("load", () => { if (window.ethereum) refreshChain(); });
+build();
+window.addEventListener("load", function () { if (window.ethereum) refreshChain(); });
 </script>
 </body>
 </html>
